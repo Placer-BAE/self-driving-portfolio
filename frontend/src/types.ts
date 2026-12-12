@@ -17,6 +17,7 @@ export interface IPSConfig {
   fx_hedge_ratio?: number;
   fx_cost_mode?: 'dynamic_cip' | 'fixed_40bps';
   max_annual_shift_pct?: number;
+  alt_max_annual_shift_pct?: number;
   risk_regime?: 'vol_band' | 'nps_cvar';
   cvar_95_limit?: number;
   cash_min: number;
@@ -251,10 +252,27 @@ export interface TransitionStep {
 
 export interface TransitionPlan {
   max_annual_shift_pct: number;
+  alt_max_annual_shift_pct?: number;
+  quarterly_shift_pct?: number;
+  alt_quarterly_shift_pct?: number;
   max_category_gap_pct: number;
+  quarters_to_target?: number;
   years_to_target: number;
   steps: TransitionStep[];
   narrative: string;
+}
+
+export interface StressTestScenario {
+  id: string;
+  name: string;
+  period: string;
+  saa_shock_pct: number;
+  benchmark_shock_pct: number;
+  excess_vs_bm_pct: number;
+  parametric_cvar_95_pct: number;
+  shock_minus_cvar_pct: number;
+  exceeds_cvar: boolean;
+  note: string;
 }
 
 export interface RiskFrameworkItem {
@@ -339,6 +357,7 @@ export interface PipelineResult {
     final_portfolio: FinalPortfolio;
     transition_plan?: TransitionPlan;
     risk_framework_comparison?: RiskFrameworkItem[];
+    stress_test_vs_cvar?: StressTestScenario[];
     fx_cost_bps?: number;
   };
   meta_calibration?: MetaCalibrationItem[];

@@ -89,6 +89,11 @@ class SelfDrivingPortfolioPipeline:
         transition_plan = cio_agent.build_transition_portfolio(
             portfolio_result["weights"],
             max_annual_shift_pct=self.ips.max_annual_shift_pct,
+            alt_max_annual_shift_pct=self.ips.alt_max_annual_shift_pct,
+        )
+        stress_test_vs_cvar = cio_agent.run_historical_stress_tests(
+            portfolio_result["weights"],
+            portfolio_result["cvar_95_signed_pct"],
         )
 
         # 리스크 관리 방안 비교: 변동성·MDD 기준(vol_band) vs 국민연금 지침 제6조의2 95% CVaR 기준(nps_cvar)
@@ -186,6 +191,7 @@ class SelfDrivingPortfolioPipeline:
                 "final_portfolio": portfolio_result,
                 "transition_plan": transition_plan,
                 "risk_framework_comparison": risk_framework_comparison,
+                "stress_test_vs_cvar": stress_test_vs_cvar,
                 "fx_cost_bps": fx_cost_bps,
             },
             "meta_calibration": calibration_log[:8],

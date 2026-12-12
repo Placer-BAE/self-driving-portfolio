@@ -454,14 +454,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, activeStage, onS
           <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-[#0F172A]">
-                이행 포트폴리오 (Transition Portfolio · 연간 ±{data.ensemble_step.transition_plan.max_annual_shift_pct}%p 단계적 이행)
+                이행 포트폴리오 (Transition Portfolio · 분기별 단계 이행 · 대체투자 저속 한도)
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {data.ensemble_step.transition_plan.narrative}
               </p>
             </div>
             <span className="text-[11px] px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold whitespace-nowrap self-start sm:self-auto">
-              총 {data.ensemble_step.transition_plan.years_to_target}년 이행 경로
+              총 {data.ensemble_step.transition_plan.quarters_to_target ?? data.ensemble_step.transition_plan.years_to_target * 4}분기 ({data.ensemble_step.transition_plan.years_to_target}년)
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -476,7 +476,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, activeStage, onS
                   <th className="py-2.5 px-2.5 text-right">기대수익</th>
                   <th className="py-2.5 px-2.5 text-right">변동성</th>
                   <th className="py-2.5 px-2.5 text-right">95% CVaR</th>
-                  <th className="py-2.5 px-2.5 text-right">연 회전율</th>
+                  <th className="py-2.5 px-2.5 text-right">분기 회전율</th>
                   <th className="py-2.5 px-4 text-right">도달률</th>
                 </tr>
               </thead>

@@ -281,6 +281,79 @@ export const VotingTab: React.FC<VotingTabProps> = ({ data }) => {
         </div>
       )}
 
+      {/* 과거 위기 쇼크 리스트 (2008·2020·2022) 스트레스 테스트 vs 모수적 95% CVaR 비교 */}
+      {data.ensemble_step.stress_test_vs_cvar && data.ensemble_step.stress_test_vs_cvar.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700 uppercase tracking-wider mb-0.5">
+              <ShieldAlert className="h-3.5 w-3.5" />
+              <span>Historical Shock List vs Parametric CVaR</span>
+            </div>
+            <h3 className="text-sm font-bold text-slate-900">
+              과거 위기 쇼크 리스트 (2008 · 2020 · 2022) 스트레스 테스트 vs 모수적 95% CVaR 비교
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              정규분포 가정 기반 모수적 95% CVaR과 실제 역사적 위기 쇼크 손실률을 대조해 꼬리위험(Fat-tail) 및 상관관계 붕괴 방어력을 검증합니다.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <tr>
+                  <th className="py-2.5 px-4">역사적 위기 시나리오</th>
+                  <th className="py-2.5 px-2.5 text-right">최종 SAA 쇼크</th>
+                  <th className="py-2.5 px-2.5 text-right">기준포트폴리오</th>
+                  <th className="py-2.5 px-2.5 text-right">기준 대비 방어</th>
+                  <th className="py-2.5 px-2.5 text-right">모수적 95% CVaR</th>
+                  <th className="py-2.5 px-2.5 text-right">쇼크 − CVaR</th>
+                  <th className="py-2.5 px-4">핵심 리스크 요인</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 tabular-nums">
+                {data.ensemble_step.stress_test_vs_cvar.map((sc) => (
+                  <tr key={sc.id} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-4">
+                      <div className="font-semibold text-slate-900">{sc.name}</div>
+                      <div className="text-[10px] text-slate-500 font-mono">{sc.period}</div>
+                    </td>
+                    <td className="py-2.5 px-2.5 text-right font-mono font-bold text-rose-700">
+                      {sc.saa_shock_pct.toFixed(2)}%
+                    </td>
+                    <td className="py-2.5 px-2.5 text-right font-mono text-slate-600">
+                      {sc.benchmark_shock_pct.toFixed(2)}%
+                    </td>
+                    <td
+                      className={`py-2.5 px-2.5 text-right font-mono font-semibold ${
+                        sc.excess_vs_bm_pct >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      {sc.excess_vs_bm_pct >= 0 ? '+' : ''}
+                      {sc.excess_vs_bm_pct.toFixed(2)}%p
+                    </td>
+                    <td className="py-2.5 px-2.5 text-right font-mono text-slate-700">
+                      {sc.parametric_cvar_95_pct.toFixed(2)}%
+                    </td>
+                    <td className="py-2.5 px-2.5 text-right font-mono">
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
+                          sc.exceeds_cvar
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        }`}
+                      >
+                        {sc.shock_minus_cvar_pct >= 0 ? '+' : ''}
+                        {sc.shock_minus_cvar_pct.toFixed(2)}%p
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-[11px] text-slate-600">{sc.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Stage 6 CIO 앙상블 기법 비교 표 (4대 결합 기법 비교) */}
       {ensembleComparison.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">

@@ -141,7 +141,7 @@ def _metrics(nav: np.ndarray, rf: float) -> Dict[str, float]:
 def run_backtest(
     result: Dict[str, Any],
     cost_bps: float = 10.0,
-    fx_hedge_pct: float = 15.0,
+    fx_hedge_pct: float = 0.0,
     fx_cost_mode: str = "dynamic_cip",
 ) -> Dict[str, Any]:
     mode = result.get("mode", result.get("ips", {}).get("mode", "nps"))

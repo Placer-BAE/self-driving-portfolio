@@ -50,7 +50,7 @@ export const BacktestTab: React.FC<BacktestTabProps> = ({ data }) => {
   const [error, setError] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<string | null>(null);
   const [costBps, setCostBps] = useState<number>(10);
-  const [fxHedge, setFxHedge] = useState<number>(data.ips.fx_hedge_ratio ?? 15);
+  const [fxHedge, setFxHedge] = useState<number>(data.ips.fx_hedge_ratio ?? 0);
   const [fxCostMode, setFxCostMode] = useState<'dynamic_cip' | 'fixed_40bps'>(
     data.ips.fx_cost_mode ?? 'dynamic_cip',
   );
@@ -236,8 +236,8 @@ export const BacktestTab: React.FC<BacktestTabProps> = ({ data }) => {
                   onChange={(e) => setFxHedge(Number(e.target.value))}
                   className="bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-900 font-medium focus:border-blue-600 focus:outline-none"
                 >
-                  <option value={0}>0% (환오픈 · 원칙)</option>
-                  <option value={15}>15% (국민연금 전략헤지)</option>
+                  <option value={0}>0% (환오픈 · 기본)</option>
+                  <option value={15}>15% (전략적 환헤지 시나리오)</option>
                   <option value={50}>50% (부분 헤지)</option>
                   <option value={100}>100% (완전 헤지)</option>
                 </select>

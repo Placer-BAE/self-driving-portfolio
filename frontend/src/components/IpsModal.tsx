@@ -244,12 +244,12 @@ export const IpsModal: React.FC<IpsModalProps> = ({
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">전략적 원/달러 환헤지</label>
                   <select
-                    value={form.fx_hedge_ratio ?? 15}
+                    value={form.fx_hedge_ratio ?? 0}
                     onChange={(e) => setForm({ ...form, fx_hedge_ratio: Number(e.target.value) })}
                     className={inputCls}
                   >
-                    <option value={0}>0% (환오픈 · 원칙)</option>
-                    <option value={15}>15% (국민연금 전략헤지 · 2026.4)</option>
+                    <option value={0}>0% (환오픈 · 기본 원칙)</option>
+                    <option value={15}>15% (전략적 환헤지 시나리오)</option>
                     <option value={50}>50% (부분 헤지)</option>
                     <option value={100}>100% (완전 헤지)</option>
                   </select>
@@ -283,7 +283,7 @@ export const IpsModal: React.FC<IpsModalProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">이행 포트폴리오 연간 한도 (%p)</label>
+                <label className="block text-slate-700 font-semibold mb-1">이행 연간 한도 · 주식/채권 (%p)</label>
                 <input
                   type="number"
                   step="0.5"
@@ -294,20 +294,33 @@ export const IpsModal: React.FC<IpsModalProps> = ({
                   className={inputCls}
                 />
               </div>
-              {isNps && (
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">환헤지 스왑비용 기준</label>
-                  <select
-                    value={form.fx_cost_mode ?? 'dynamic_cip'}
-                    onChange={(e) => setForm({ ...form, fx_cost_mode: e.target.value as 'dynamic_cip' | 'fixed_40bps' })}
-                    className={inputCls}
-                  >
-                    <option value="dynamic_cip">동적 한·미 금리차 (CIP ~110bp)</option>
-                    <option value="fixed_40bps">고정 40bps (단순 가정)</option>
-                  </select>
-                </div>
-              )}
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">이행 연간 한도 · 대체투자 (%p)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="10"
+                  value={form.alt_max_annual_shift_pct ?? 1.5}
+                  onChange={(e) => setForm({ ...form, alt_max_annual_shift_pct: parseFloat(e.target.value) || 1.5 })}
+                  className={inputCls}
+                />
+              </div>
             </div>
+
+            {isNps && (
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">환헤지 손익(스왑) 산출 기준</label>
+                <select
+                  value={form.fx_cost_mode ?? 'dynamic_cip'}
+                  onChange={(e) => setForm({ ...form, fx_cost_mode: e.target.value as 'dynamic_cip' | 'fixed_40bps' })}
+                  className={inputCls}
+                >
+                  <option value="dynamic_cip">동적 한·미 금리차 (CIP · 비용/수익 양방향)</option>
+                  <option value="fixed_40bps">고정 40bps (단순 가정)</option>
+                </select>
+              </div>
+            )}
           </div>
 
           <div className="pt-2 border-t border-slate-200">

@@ -204,12 +204,14 @@ class CIOAgent:
         self,
         target_weights_dict: Dict[str, float],
         max_annual_shift_pct: float = 3.0,
+        alt_max_annual_shift_pct: float = 1.5,
     ) -> Dict[str, Any]:
         """
         이행 포트폴리오 (Transition / Implementation Portfolio):
         1,500조 원 규모 기금은 목표 SAA로 한 번에 급격히 이동할 수 없으므로,
-        현재 보유 비중(기준포트폴리오)에서 연간 최대 자산군 변경폭(max_annual_shift_pct, 기본 ±3.0%p/년)
-        제약 하에 1년차 → 2년차 → 최종 목표 SAA로 단계적 이행하는 경로를 산출합니다.
+        현재 보유 비중(기준포트폴리오)에서 분기마다 차이의 일부만 이동합니다.
+        비유동성 대체투자는 주식·채권보다 더 천천히(alt_max_annual_shift_pct, 기본 ±1.5%p/년)
+        이행하도록 자산군별 분기 이동 한도를 차등 적용합니다.
         """
         w_start = self.bench_w.copy()
         w_target = np.array([target_weights_dict.get(aid, 0.0) for aid in self.asset_ids], dtype=float)
@@ -231,8 +233,20 @@ class CIOAgent:
         start_cats = _cat_sums(w_start)
         target_cats = _cat_sums(w_target)
         max_cat_gap = max(abs(target_cats[c] - start_cats[c]) for c in start_cats)
-        step_cap = max(1.0, float(max_annual_shift_pct))
-        n_years = max(1, min(5, int(np.ceil(max_cat_gap / step_cap))))
+
+        liq_annual_cap = max(1.0, float(max_annual_shift_pct))
+        alt_annual_cap = max(0.5, min(liq_annual_cap, float(alt_max_annual_shift_pct)))
+        liq_q_cap = liq_annual_cap / 4.0
+        alt_q_cap = alt_annual_cap / 4.0
+
+        # 자산군별 목표 도달 필요 분기 수 산출 (대체투자는 저속 한도 적용)
+        q_needed_by_cat = {}
+        for c in start_cats:
+            gap = abs(target_cats[c] - start_cats[c])
+            cap = alt_q_cap if c == "실물자산" else liq_q_cap
+            q_needed_by_cat[c] = int(np.ceil(gap / max(cap, 1e-6))) if gap > 0.05 else 0
+        n_quarters = max(1, min(16, max(q_needed_by_cat.values()) if q_needed_by_cat else 1))
+        n_years = round(n_quarters / 4.0, 2)
 
         def _eval_stage(label: str, vec: np.ndarray, prev_vec: Optional[np.ndarray], conv_pct: float) -> Dict[str, Any]:
             ret = float(np.dot(vec, self.mu))
@@ -258,26 +272,145 @@ class CIOAgent:
                 "convergence_pct": round(conv_pct, 0),
             }
 
-        steps = [_eval_stage("현재 기준 (Year 0)", w_start, None, 0.0)]
+        steps = [_eval_stage("현재 기준 (Q0)", w_start, None, 0.0)]
         prev = w_start.copy()
-        for yr in range(1, n_years + 1):
-            frac = min(1.0, yr / n_years)
-            w_cur = (1.0 - frac) * w_start + frac * w_target
-            w_cur /= np.sum(w_cur)
-            lbl = f"{yr}년차 이행안 (최종 SAA 도달)" if yr == n_years else f"{yr}년차 이행안"
-            steps.append(_eval_stage(lbl, w_cur, prev, frac * 100.0))
+        for q in range(1, n_quarters + 1):
+            w_cur = np.zeros_like(w_start)
+            for i, c in enumerate(cat_by_idx):
+                q_cat = max(1, q_needed_by_cat.get(c, 1))
+                frac_c = min(1.0, q / q_cat)
+                w_cur[i] = (1.0 - frac_c) * w_start[i] + frac_c * w_target[i]
+            if np.sum(w_cur) > 0:
+                w_cur /= np.sum(w_cur)
+
+            # 전체 포트폴리오 목표 수렴도 (%)
+            init_l1 = float(np.sum(np.abs(w_target - w_start)))
+            rem_l1 = float(np.sum(np.abs(w_target - w_cur)))
+            conv = 100.0 if init_l1 < 1e-6 else max(0.0, min(100.0, (1.0 - rem_l1 / init_l1) * 100.0))
+
+            if q == n_quarters:
+                lbl = f"{q}분기 (Q{q} · 최종 SAA 도달)"
+            elif q % 4 == 0:
+                lbl = f"{q}분기 (Q{q} · {q // 4}년차)"
+            else:
+                lbl = f"{q}분기 (Q{q})"
+            steps.append(_eval_stage(lbl, w_cur, prev, conv))
             prev = w_cur
 
         return {
-            "max_annual_shift_pct": step_cap,
+            "max_annual_shift_pct": liq_annual_cap,
+            "alt_max_annual_shift_pct": alt_annual_cap,
+            "quarterly_shift_pct": round(liq_q_cap, 2),
+            "alt_quarterly_shift_pct": round(alt_q_cap, 2),
             "max_category_gap_pct": round(max_cat_gap, 1),
+            "quarters_to_target": n_quarters,
             "years_to_target": n_years,
             "steps": steps,
             "narrative": (
-                f"초대형 기금의 시장 충격 방지를 위해 연간 최대 자산군 변경폭을 ±{step_cap:g}%p로 제한하여 "
-                f"총 {n_years}년 단계적 이행 경로(최대 자산군 갭 {max_cat_gap:.1f}%p)를 설계했습니다."
+                f"초대형 기금의 시장 충격 방지를 위해 분기마다 차이의 일부만 이동하며, "
+                f"주식·채권은 연 ±{liq_annual_cap:g}%p(분기 ±{liq_q_cap:.2f}%p), 비유동성 대체투자는 연 ±{alt_annual_cap:g}%p(분기 ±{alt_q_cap:.2f}%p)로 "
+                f"차등 제한하여 총 {n_quarters}분기({n_years:g}년) 이행 경로를 설계했습니다."
             ),
         }
+
+    def run_historical_stress_tests(
+        self,
+        target_weights_dict: Dict[str, float],
+        cvar_95_signed_pct: float,
+    ) -> List[Dict[str, Any]]:
+        """
+        과거 3대 역사적 위기 쇼크 리스트(2008 금융위기 · 2020 코로나 · 2022 금리급등) 스트레스 테스트를 수행해
+        모수적 95% CVaR과 직접 비교합니다. (KRW 모드에서는 환헤지 비율에 따른 원/달러 환율 완충 효과 반영)
+        """
+        w_saa = np.array([target_weights_dict.get(aid, 0.0) for aid in self.asset_ids], dtype=float)
+        if np.sum(w_saa) > 0:
+            w_saa /= np.sum(w_saa)
+        w_bm = self.bench_w.copy()
+
+        is_nps = self.ips.mode == "nps"
+        unhedged = 1.0 - max(0.0, min(1.0, self.ips.fx_hedge_ratio / 100.0)) if is_nps else 0.0
+
+        # 역사적 위기별 자산군 수익률 쇼크 (현지통화 기준) + 원/달러 환율 변동
+        scenarios = [
+            {
+                "id": "gfc_2008",
+                "name": "2008 글로벌 금융위기 (GFC)",
+                "period": "2008.09 ~ 2009.02",
+                "fx_krw_shock": 0.25,  # 위기 시 원/달러 +25% 급등 (환오픈 완충)
+                "asset_shocks": {
+                    "kr_equity": -0.42, "us_large": -0.45, "us_growth": -0.44, "us_value": -0.47,
+                    "us_small": -0.49, "intl_dev": -0.48, "intl_em": -0.52,
+                    "reits": -0.50, "gold": 0.05, "commodities": -0.38,
+                    "kr_bond_short": 0.04, "kr_bond_long": 0.09, "short_treas": 0.04,
+                    "int_treas": 0.08, "long_treas": 0.18, "ig_corps": -0.08,
+                    "hy_corps": -0.26, "intl_bonds": 0.03, "intl_corp_bonds": -0.10,
+                    "em_bonds": -0.18, "cash": 0.01,
+                },
+                "note": "주식·리츠 폭락 시 국채(+8~18%)와 달러 강세(+25%)가 강력한 방어막 역할",
+            },
+            {
+                "id": "covid_2020",
+                "name": "2020 코로나19 팬데믹 쇼크",
+                "period": "2020.02 ~ 2020.03",
+                "fx_krw_shock": 0.07,
+                "asset_shocks": {
+                    "kr_equity": -0.28, "us_large": -0.31, "us_growth": -0.27, "us_value": -0.35,
+                    "us_small": -0.38, "intl_dev": -0.32, "intl_em": -0.31,
+                    "reits": -0.34, "gold": 0.02, "commodities": -0.26,
+                    "kr_bond_short": 0.01, "kr_bond_long": 0.03, "short_treas": 0.02,
+                    "int_treas": 0.05, "long_treas": 0.14, "ig_corps": -0.09,
+                    "hy_corps": -0.19, "intl_bonds": -0.01, "intl_corp_bonds": -0.08,
+                    "em_bonds": -0.15, "cash": 0.003,
+                },
+                "note": "단기 급락(유동성 경색) 국면에서 장기국채·현금 버퍼로 낙폭 제어",
+            },
+            {
+                "id": "rate_2022",
+                "name": "2022 금리급등 · 인플레이션 쇼크",
+                "period": "2022.01 ~ 2022.10",
+                "fx_krw_shock": 0.18,
+                "asset_shocks": {
+                    "kr_equity": -0.25, "us_large": -0.24, "us_growth": -0.32, "us_value": -0.14,
+                    "us_small": -0.25, "intl_dev": -0.26, "intl_em": -0.29,
+                    "reits": -0.29, "gold": -0.04, "commodities": 0.22,
+                    "kr_bond_short": -0.04, "kr_bond_long": -0.12, "short_treas": -0.05,
+                    "int_treas": -0.16, "long_treas": -0.35, "ig_corps": -0.19,
+                    "hy_corps": -0.15, "intl_bonds": -0.13, "intl_corp_bonds": -0.18,
+                    "em_bonds": -0.22, "cash": 0.015,
+                },
+                "note": "주식·채권 동반 하락(상관관계 붕괴) — 원자재(+22%)·달러 강세(+18%) 분산 효과 검증",
+            },
+        ]
+
+        results = []
+        for sc in scenarios:
+            shocks = []
+            for a in self.asset_classes:
+                aid = a["id"]
+                base_r = sc["asset_shocks"].get(aid, -0.15)
+                if is_nps and a.get("currency", "USD") == "USD":
+                    # 원화 환산 수익률 = (1 + 현지수익) * (1 + 미헤지비율 * 환율변동) - 1
+                    eff_r = (1.0 + base_r) * (1.0 + unhedged * sc["fx_krw_shock"]) - 1.0
+                else:
+                    eff_r = base_r
+                shocks.append(eff_r)
+            shock_vec = np.array(shocks, dtype=float)
+            saa_loss = float(np.dot(w_saa, shock_vec)) * 100.0
+            bm_loss = float(np.dot(w_bm, shock_vec)) * 100.0
+            gap_vs_cvar = saa_loss - cvar_95_signed_pct
+            results.append({
+                "id": sc["id"],
+                "name": sc["name"],
+                "period": sc["period"],
+                "saa_shock_pct": round(saa_loss, 2),
+                "benchmark_shock_pct": round(bm_loss, 2),
+                "excess_vs_bm_pct": round(saa_loss - bm_loss, 2),
+                "parametric_cvar_95_pct": round(cvar_95_signed_pct, 2),
+                "shock_minus_cvar_pct": round(gap_vs_cvar, 2),
+                "exceeds_cvar": saa_loss < cvar_95_signed_pct,
+                "note": sc["note"],
+            })
+        return results
 
     def generate_board_memo(
         self,
