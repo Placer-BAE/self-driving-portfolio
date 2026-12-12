@@ -38,6 +38,7 @@ class CROAgent:
 
         var_95 = -(ret - 1.645 * vol)
         cvar_95 = -(ret - 2.063 * vol)
+        cvar_95_signed_pct = round((ret - 2.063 * vol) * 100, 2)  # 음수(-) 표기: 국민연금 지침 제6조의2 (≥ -15%) 비교용
         est_mdd = -vol * 2.2
 
         w_clean = np.maximum(weights, 1e-8)
@@ -64,14 +65,18 @@ class CROAgent:
             elif c == "현금":
                 cash_weight += weights[i]
 
-        # IPS 규정 위반 검사
+        # IPS 규정 위반 검사 (변동성·MDD 기준 vs 국민연금 지침 제6조의2 95% CVaR 기준)
         violations = []
         if tracking_error * 100 > self.ips.tracking_error_limit:
             violations.append(f"트래킹 에러({tracking_error*100:.1f}%)가 IPS 한도({self.ips.tracking_error_limit}%)를 초과함")
-        if (vol * 100) < self.ips.volatility_min or (vol * 100) > self.ips.volatility_max:
-            violations.append(f"변동성({vol*100:.1f}%)이 허용 밴드[{self.ips.volatility_min}% - {self.ips.volatility_max}%]를 벗어남")
-        if (est_mdd * 100) < self.ips.max_drawdown_limit:
-            violations.append(f"예상 MDD({est_mdd*100:.1f}%)가 허용치({self.ips.max_drawdown_limit}%)보다 큼")
+        if self.ips.risk_regime == "nps_cvar":
+            if cvar_95_signed_pct < self.ips.cvar_95_limit:
+                violations.append(f"95% CVaR({cvar_95_signed_pct:.1f}%)가 국민연금 지침 제6조의2 한도({self.ips.cvar_95_limit}%)를 초과함")
+        else:
+            if (vol * 100) < self.ips.volatility_min or (vol * 100) > self.ips.volatility_max:
+                violations.append(f"변동성({vol*100:.1f}%)이 허용 밴드[{self.ips.volatility_min}% - {self.ips.volatility_max}%]를 벗어남")
+            if (est_mdd * 100) < self.ips.max_drawdown_limit:
+                violations.append(f"예상 MDD({est_mdd*100:.1f}%)가 허용치({self.ips.max_drawdown_limit}%)보다 큼")
         if (eq_weight * 100) < self.ips.equity_min or (eq_weight * 100) > self.ips.equity_max:
             violations.append(f"주식 비중({eq_weight*100:.1f}%)이 허용 범위[{self.ips.equity_min}% - {self.ips.equity_max}%]를 벗어남")
         if (fi_weight * 100) < self.ips.bond_min or (fi_weight * 100) > self.ips.bond_max:
@@ -101,6 +106,8 @@ class CROAgent:
             "tracking_error": round(tracking_error * 100, 2),
             "var_95": round(var_95 * 100, 2),
             "cvar_95": round(cvar_95 * 100, 2),
+            "cvar_95_signed": cvar_95_signed_pct,
+            "cvar_compliant": cvar_95_signed_pct >= self.ips.cvar_95_limit,
             "estimated_mdd": round(est_mdd * 100, 2),
             "effective_n": round(eff_n, 2),
             "exposures": {

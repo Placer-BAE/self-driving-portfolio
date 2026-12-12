@@ -127,9 +127,9 @@ def run_pipeline(payload: RunPipelineRequest):
 
 
 @app.get("/api/backtest")
-def get_backtest(mode: str = "nps", cost_bps: float = 10.0, fx_hedge: float = 50.0):
+def get_backtest(mode: str = "nps", cost_bps: float = 10.0, fx_hedge: float = 15.0, fx_cost_mode: str = "dynamic_cip"):
     """선택 모드(nps / paper)의 최신 파이프라인 비중으로 실데이터 백테스트를 수행합니다."""
-    return run_backtest(_get_or_run(mode), cost_bps=cost_bps, fx_hedge_pct=fx_hedge)
+    return run_backtest(_get_or_run(mode), cost_bps=cost_bps, fx_hedge_pct=fx_hedge, fx_cost_mode=fx_cost_mode)
 
 
 @app.get("/api/backtest/data.csv")

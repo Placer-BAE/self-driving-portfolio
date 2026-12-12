@@ -13,10 +13,11 @@ from app.config import ASSET_CLASSES
 class AssetClassManager:
     """자산군별 분석 및 LLM-as-Judge CMA 최종 선정을 총괄하는 관리자"""
 
-    def __init__(self, risk_free_rate: float = 0.037, fx_hedge_pct: float = 50.0, mode: str = "nps"):
+    def __init__(self, risk_free_rate: float = 0.037, fx_hedge_pct: float = 15.0, mode: str = "nps", fx_cost_bps: float = 110.0):
         self.rf = risk_free_rate
         self.fx_hedge_pct = fx_hedge_pct
         self.mode = mode
+        self.fx_cost_bps = fx_cost_bps
 
     def calculate_cma_candidates(
         self,
@@ -35,8 +36,8 @@ class AssetClassManager:
         mon_score = float(dims.get("monetary_policy", 0.0))
         kr_ind = macro_result.get("kr_indicators", {})
 
-        # NPS 모드 USD 자산 환헤지 비용(스왑 포인트 연 40bps * 헤지비율) 반영
-        fx_drag = -0.0040 * (self.fx_hedge_pct / 100.0) if (self.mode == "nps" and ccy == "USD") else 0.0
+        # NPS 모드 USD 자산 환헤지 비용(한·미 금리차 + 베이시스 기반 동적 스왑비용 * 헤지비율) 반영
+        fx_drag = -(self.fx_cost_bps / 10000.0) * (self.fx_hedge_pct / 100.0) if (self.mode == "nps" and ccy == "USD") else 0.0
 
         # 한국 거시 지표(한은 금리/환율)의 국내자산 반영
         kr_rate_delta = 0.0

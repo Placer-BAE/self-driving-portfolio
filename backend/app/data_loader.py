@@ -44,12 +44,13 @@ BASE_HISTORICAL_STATS = {
 def get_market_dataset(
     asset_ids: Optional[List[str]] = None,
     mode: str = "nps",
-    fx_hedge_pct: float = 50.0,
+    fx_hedge_pct: float = 15.0,
+    fx_cost_bps: float = 110.0,
 ) -> Dict:
     """
-    야후 파이낸스 159개월 실제 월간 수익률 CSV에서 직접 연율화 수익률·변동성·상관계수·공분산 행렬을 산출합니다.
-    NPS 모드에서는 IPS에 지정된 전략적 환헤지 비율(fx_hedge_pct: 0/50/100%)로 USD 자산을 원화(KRW) 환산하여
-    국내자산과 동일 통화 기준으로 공분산을 추정합니다.
+    야후 파이낸스 월간 수익률 CSV에서 연율화 수익률·변동성·상관계수·공분산 행렬을 산출합니다.
+    NPS 모드에서는 IPS에 지정된 전략적 환헤지 비율(fx_hedge_pct)과 한·미 금리차 기반 동적 스왑비용(fx_cost_bps)을
+    반영해 원화(KRW) 기준으로 공분산을 추정합니다.
     """
     asset_classes = get_asset_classes(mode)
     if asset_ids is None:
@@ -62,11 +63,11 @@ def get_market_dataset(
     tickers = [meta_by_id[aid]["ticker"] for aid in asset_ids]
     ret_mat = df[tickers].values.astype(float).copy()
 
-    # NPS 모드: 해외 USD 자산을 실제 KRW=X 환율 + IPS 환헤지 비율(fx_hedge_pct)로 원화 환산해 공분산 추정
+    # NPS 모드: 해외 USD 자산을 실제 KRW=X 환율 + IPS 환헤지 비율 + 금리차 기반 스왑비용(fx_cost_bps)으로 원화 환산
     fx_h = max(0.0, min(1.0, float(fx_hedge_pct) / 100.0))
     if mode == "nps" and "KRW=X" in df.columns:
         fx = df["KRW=X"].values.astype(float)
-        monthly_hedge_cost = (fx_h * 0.0040) / 12.0
+        monthly_hedge_cost = (fx_h * (fx_cost_bps / 10000.0)) / 12.0
         for j, aid in enumerate(asset_ids):
             if meta_by_id[aid].get("currency", "USD") == "USD":
                 ret_mat[:, j] = (1.0 + ret_mat[:, j]) * (1.0 + (1.0 - fx_h) * fx) - 1.0 - monthly_hedge_cost

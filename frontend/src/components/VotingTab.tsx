@@ -222,6 +222,65 @@ export const VotingTab: React.FC<VotingTabProps> = ({ data }) => {
         </div>
       </div>
 
+      {/* 리스크 관리 방안 비교: 변동성·MDD 기준 vs 국민연금 지침 제6조의2 95% CVaR 기준 */}
+      {data.ensemble_step.risk_framework_comparison && data.ensemble_step.risk_framework_comparison.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-rose-700 uppercase tracking-wider mb-0.5">
+              <ShieldAlert className="h-3.5 w-3.5" />
+              <span>Risk Governance Comparison · 국민연금기금운용지침 제6조의2</span>
+            </div>
+            <h3 className="text-sm font-bold text-slate-900">
+              리스크 통제 체계 비교: 변동성·MDD 기준 vs 95% CVaR(꼬리위험) 기준
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              IPS 설정에서 리스크 통제 체계를 전환하면 CRO 적격 심사 및 최종 앙상블에 즉시 반영됩니다.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <tr>
+                  <th className="py-2.5 px-4">리스크 통제 체계</th>
+                  <th className="py-2.5 px-3">적용 기준</th>
+                  <th className="py-2.5 px-2.5 text-center">적격 모델</th>
+                  <th className="py-2.5 px-2.5 text-right">기대수익</th>
+                  <th className="py-2.5 px-2.5 text-right">변동성</th>
+                  <th className="py-2.5 px-2.5 text-right">샤프</th>
+                  <th className="py-2.5 px-2.5 text-right">95% CVaR</th>
+                  <th className="py-2.5 px-2.5 text-right">주식비중</th>
+                  <th className="py-2.5 px-4 text-right">트래킹에러</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 tabular-nums">
+                {data.ensemble_step.risk_framework_comparison.map((rf) => (
+                  <tr key={rf.regime} className={rf.is_active ? 'bg-blue-50/60' : 'hover:bg-slate-50'}>
+                    <td className="py-2.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                      <span>{rf.label}</span>
+                      {rf.is_active && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#051C2C] text-white text-[10px] font-bold">
+                          현재 적용
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2 px-3 text-[11px] text-slate-600">{rf.rule}</td>
+                    <td className="py-2 px-2.5 text-center font-mono font-bold text-emerald-700">
+                      {rf.eligible_count}/{rf.candidate_count}
+                    </td>
+                    <td className="py-2 px-2.5 text-right font-mono font-semibold text-slate-900">{rf.expected_return_pct.toFixed(2)}%</td>
+                    <td className="py-2 px-2.5 text-right font-mono text-slate-700">{rf.volatility_pct.toFixed(2)}%</td>
+                    <td className="py-2 px-2.5 text-right font-mono font-bold text-blue-700">{rf.sharpe_ratio.toFixed(3)}</td>
+                    <td className="py-2 px-2.5 text-right font-mono font-semibold text-rose-700">{rf.cvar_95_signed_pct.toFixed(2)}%</td>
+                    <td className="py-2 px-2.5 text-right font-mono text-slate-700">{rf.equity_pct.toFixed(1)}%</td>
+                    <td className="py-2 px-4 text-right font-mono text-slate-700">{rf.tracking_error_pct.toFixed(2)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Stage 6 CIO 앙상블 기법 비교 표 (4대 결합 기법 비교) */}
       {ensembleComparison.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">

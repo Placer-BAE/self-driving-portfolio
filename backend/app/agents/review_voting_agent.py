@@ -125,6 +125,7 @@ class StrategyReviewEngine:
                 "raw_volatility": cro_reports[k].get("raw_volatility", cro_reports[k]["volatility"]),
                 "vol_scaled": cro_reports[k].get("vol_scaled", False),
                 "tracking_error": cro_reports[k]["tracking_error"],
+                "cvar_95_signed": cro_reports[k].get("cvar_95_signed", -cro_reports[k].get("cvar_95", 0.0)),
                 "effective_n": cro_reports[k]["effective_n"],
                 "is_compliant": cro_reports[k]["is_compliant"],
             })

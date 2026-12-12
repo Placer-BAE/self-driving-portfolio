@@ -41,7 +41,11 @@ export const IpsModal: React.FC<IpsModalProps> = ({
       alt_min: ips.alt_min ?? 0,
       alt_max: ips.alt_max ?? 25,
       domestic_equity_max: ips.domestic_equity_max ?? 25,
-      fx_hedge_ratio: ips.fx_hedge_ratio ?? 50,
+      fx_hedge_ratio: ips.fx_hedge_ratio ?? 15,
+      fx_cost_mode: ips.fx_cost_mode ?? 'dynamic_cip',
+      max_annual_shift_pct: ips.max_annual_shift_pct ?? 3.0,
+      risk_regime: ips.risk_regime ?? 'vol_band',
+      cvar_95_limit: ips.cvar_95_limit ?? -15.0,
       autonomy_level: normalizeAutonomyLevel(ips.autonomy_level),
     });
   }, [ips, isOpen]);
@@ -240,17 +244,70 @@ export const IpsModal: React.FC<IpsModalProps> = ({
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">전략적 원/달러 환헤지</label>
                   <select
-                    value={form.fx_hedge_ratio ?? 50}
+                    value={form.fx_hedge_ratio ?? 15}
                     onChange={(e) => setForm({ ...form, fx_hedge_ratio: Number(e.target.value) })}
                     className={inputCls}
                   >
-                    <option value={0}>0% (환오픈 · 자연헤지)</option>
+                    <option value={0}>0% (환오픈 · 원칙)</option>
+                    <option value={15}>15% (국민연금 전략헤지 · 2026.4)</option>
                     <option value={50}>50% (부분 헤지)</option>
                     <option value={100}>100% (완전 헤지)</option>
                   </select>
                 </div>
               </div>
             )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">리스크 통제 체계 (CRO)</label>
+                <select
+                  value={form.risk_regime ?? 'vol_band'}
+                  onChange={(e) => setForm({ ...form, risk_regime: e.target.value as 'vol_band' | 'nps_cvar' })}
+                  className={inputCls}
+                >
+                  <option value="vol_band">변동성·MDD 기준</option>
+                  <option value="nps_cvar">국민연금 제6조의2 (95% CVaR)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">95% CVaR 한도 (%)</label>
+                <input
+                  type="number"
+                  step="1"
+                  value={form.cvar_95_limit ?? -15}
+                  onChange={(e) => setForm({ ...form, cvar_95_limit: parseFloat(e.target.value) || -15 })}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">이행 포트폴리오 연간 한도 (%p)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="1"
+                  max="15"
+                  value={form.max_annual_shift_pct ?? 3.0}
+                  onChange={(e) => setForm({ ...form, max_annual_shift_pct: parseFloat(e.target.value) || 3.0 })}
+                  className={inputCls}
+                />
+              </div>
+              {isNps && (
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">환헤지 스왑비용 기준</label>
+                  <select
+                    value={form.fx_cost_mode ?? 'dynamic_cip'}
+                    onChange={(e) => setForm({ ...form, fx_cost_mode: e.target.value as 'dynamic_cip' | 'fixed_40bps' })}
+                    className={inputCls}
+                  >
+                    <option value="dynamic_cip">동적 한·미 금리차 (CIP ~110bp)</option>
+                    <option value="fixed_40bps">고정 40bps (단순 가정)</option>
+                  </select>
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="pt-2 border-t border-slate-200">

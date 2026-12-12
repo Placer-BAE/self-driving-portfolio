@@ -448,6 +448,62 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ data, activeStage, onS
         </div>
       </div>
 
+      {/* 이행 포트폴리오 (Transition Portfolio · 연간 자산군 변경폭 제약 단계적 이행 경로) */}
+      {data.ensemble_step.transition_plan && (
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#0F172A]">
+                이행 포트폴리오 (Transition Portfolio · 연간 ±{data.ensemble_step.transition_plan.max_annual_shift_pct}%p 단계적 이행)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {data.ensemble_step.transition_plan.narrative}
+              </p>
+            </div>
+            <span className="text-[11px] px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold whitespace-nowrap self-start sm:self-auto">
+              총 {data.ensemble_step.transition_plan.years_to_target}년 이행 경로
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <tr>
+                  <th className="py-2.5 px-4">이행 단계</th>
+                  <th className="py-2.5 px-2.5 text-right">주식</th>
+                  <th className="py-2.5 px-2.5 text-right">채권</th>
+                  <th className="py-2.5 px-2.5 text-right">대체·실물</th>
+                  <th className="py-2.5 px-2.5 text-right">현금</th>
+                  <th className="py-2.5 px-2.5 text-right">기대수익</th>
+                  <th className="py-2.5 px-2.5 text-right">변동성</th>
+                  <th className="py-2.5 px-2.5 text-right">95% CVaR</th>
+                  <th className="py-2.5 px-2.5 text-right">연 회전율</th>
+                  <th className="py-2.5 px-4 text-right">도달률</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 tabular-nums">
+                {data.ensemble_step.transition_plan.steps.map((st, idx) => {
+                  const isTarget = idx === data.ensemble_step.transition_plan!.steps.length - 1;
+                  return (
+                    <tr key={st.stage} className={isTarget ? 'bg-blue-50/60 font-semibold' : 'hover:bg-slate-50'}>
+                      <td className="py-2.5 px-4 font-semibold text-slate-900 whitespace-nowrap">{st.stage}</td>
+                      <td className="py-2 px-2.5 text-right font-mono text-slate-700">{st.equity_pct.toFixed(1)}%</td>
+                      <td className="py-2 px-2.5 text-right font-mono text-slate-700">{st.fixed_income_pct.toFixed(1)}%</td>
+                      <td className="py-2 px-2.5 text-right font-mono text-slate-700">{st.real_assets_pct.toFixed(1)}%</td>
+                      <td className="py-2 px-2.5 text-right font-mono text-slate-600">{st.cash_pct.toFixed(1)}%</td>
+                      <td className="py-2 px-2.5 text-right font-mono font-semibold text-slate-900">{st.expected_return_pct.toFixed(2)}%</td>
+                      <td className="py-2 px-2.5 text-right font-mono text-slate-700">{st.volatility_pct.toFixed(2)}%</td>
+                      <td className="py-2 px-2.5 text-right font-mono text-rose-700">{st.cvar_95_signed_pct.toFixed(2)}%</td>
+                      <td className="py-2 px-2.5 text-right font-mono text-slate-600">{st.annual_turnover_pct.toFixed(1)}%</td>
+                      <td className="py-2 px-4 text-right font-mono text-blue-700 font-bold">{st.convergence_pct.toFixed(0)}%</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* P3: Meta-Agent 사후 학습 보정 로그 및 실행 이력 (Run History) */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <button

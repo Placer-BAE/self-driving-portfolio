@@ -15,6 +15,10 @@ export interface IPSConfig {
   alt_max?: number;
   domestic_equity_max?: number;
   fx_hedge_ratio?: number;
+  fx_cost_mode?: 'dynamic_cip' | 'fixed_40bps';
+  max_annual_shift_pct?: number;
+  risk_regime?: 'vol_band' | 'nps_cvar';
+  cvar_95_limit?: number;
   cash_min: number;
   rebalance_frequency: string;
   autonomy_level: string;
@@ -88,6 +92,7 @@ export interface VotingRankItem {
   raw_volatility?: number;
   vol_scaled?: boolean;
   tracking_error: number;
+  cvar_95_signed?: number;
   effective_n: number;
   is_compliant: boolean;
 }
@@ -126,6 +131,7 @@ export interface EnsembleComparisonItem {
   volatility_pct: number;
   sharpe_ratio: number;
   tracking_error_pct: number;
+  cvar_95_signed_pct?: number;
   effective_n: number;
   max_drawdown_est_pct: number;
   is_selected: boolean;
@@ -177,6 +183,7 @@ export interface FinalPortfolio {
   volatility_pct: number;
   sharpe_ratio: number;
   tracking_error_pct: number;
+  cvar_95_signed_pct?: number;
   effective_n: number;
   max_drawdown_est_pct: number;
   category_exposures: {
@@ -225,6 +232,44 @@ export interface CovarianceAssetLabel {
   name: string;
   category: string;
   vol_pct: number;
+}
+
+export interface TransitionStep {
+  stage: string;
+  equity_pct: number;
+  fixed_income_pct: number;
+  real_assets_pct: number;
+  cash_pct: number;
+  expected_return_pct: number;
+  volatility_pct: number;
+  sharpe_ratio: number;
+  tracking_error_pct: number;
+  cvar_95_signed_pct: number;
+  annual_turnover_pct: number;
+  convergence_pct: number;
+}
+
+export interface TransitionPlan {
+  max_annual_shift_pct: number;
+  max_category_gap_pct: number;
+  years_to_target: number;
+  steps: TransitionStep[];
+  narrative: string;
+}
+
+export interface RiskFrameworkItem {
+  regime: string;
+  label: string;
+  rule: string;
+  is_active: boolean;
+  eligible_count: number;
+  candidate_count: number;
+  expected_return_pct: number;
+  volatility_pct: number;
+  sharpe_ratio: number;
+  tracking_error_pct: number;
+  cvar_95_signed_pct: number;
+  equity_pct: number;
 }
 
 export interface PipelineResult {
@@ -292,6 +337,9 @@ export interface PipelineResult {
     method_weights: Record<string, number>;
     ensemble_comparison?: EnsembleComparisonItem[];
     final_portfolio: FinalPortfolio;
+    transition_plan?: TransitionPlan;
+    risk_framework_comparison?: RiskFrameworkItem[];
+    fx_cost_bps?: number;
   };
   meta_calibration?: MetaCalibrationItem[];
   governance?: Governance;

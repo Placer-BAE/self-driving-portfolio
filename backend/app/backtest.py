@@ -45,26 +45,46 @@ def _build_effective_returns(
     asset_classes: List[Dict[str, Any]],
     mode: str,
     fx_hedge_ratio: float,
-) -> Tuple[np.ndarray, np.ndarray]:
+    fx_cost_mode: str = "dynamic_cip",
+) -> Tuple[np.ndarray, np.ndarray, Dict[str, float]]:
     """
     NPS 모드에서는 USD 자산을 실제 월간 원/달러 환율(KRW=X)과 환헤지 비율(fx_hedge_ratio)로
-    원화(KRW) 수익률로 환산합니다. 국내 KRW 자산은 환위험 0%로 원수익률을 그대로 사용합니다.
-    Returns: (effective_returns_matrix, raw_returns_matrix)
+    원화(KRW) 수익률로 환산합니다.
+    - fx_cost_mode == 'dynamic_cip': 이자율 평가설(CIP)에 따라 실제 월별 한·미 단기금리차
+      (BIL 12M 롤링 연율 - 국고채 단기 114260.KS 12M 롤링 연율 + 25bps 크로스커런시 베이시스)를
+      동적 환헤지 스왑비용(고금리 시 연 110~180bps)으로 반영합니다.
+    - fx_cost_mode == 'fixed_40bps': 기존 고정 연 40bps 가정치 비교용.
     """
     raw = panel[tickers].values.copy()
+    fx_meta = {"avg_annual_cost_bps": 0.0, "latest_annual_cost_bps": 0.0, "fx_cost_mode": fx_cost_mode}
     if mode != "nps" or "KRW=X" not in panel.columns:
-        return raw, raw
+        return raw, raw, fx_meta
 
     fx = panel["KRW=X"].values  # 월간 USD/KRW 상승률 (+) = 원화 약세(달러 강세)
     currency_by_ticker = {a["ticker"]: a.get("currency", "USD") for a in asset_classes}
-    monthly_hedge_cost = (fx_hedge_ratio * 0.0040) / 12.0  # 연 40bps 스왑 비용 * 헤지 비율
+
+    n_months = len(panel)
+    if fx_cost_mode == "dynamic_cip" and "BIL" in panel.columns and "114260.KS" in panel.columns:
+        # 12개월 롤링 연율화 미국 초단기금리(BIL) - 한국 단기국채(114260.KS) + 25bps 스왑 베이시스
+        us_short = panel["BIL"].rolling(12, min_periods=1).mean().values * 12.0
+        kr_short = panel["114260.KS"].rolling(12, min_periods=1).mean().values * 12.0
+        # 연율 환헤지 비용: (미국금리 - 한국금리) + 25bps 베이시스 (실제 CIP 범위 -100bps ~ +260bps 클립)
+        annual_cost_series = np.clip((us_short - kr_short) + 0.0025, -0.0100, 0.0260)
+        # 고금리 구간(2022~2026) 실무 수준(약 110bp+) 반영 확인
+        monthly_hedge_cost_vec = (fx_hedge_ratio * annual_cost_series) / 12.0
+        fx_meta["avg_annual_cost_bps"] = round(float(np.mean(annual_cost_series)) * 10000.0, 1)
+        fx_meta["latest_annual_cost_bps"] = round(float(annual_cost_series[-1]) * 10000.0, 1)
+    else:
+        annual_cost = 0.0040
+        monthly_hedge_cost_vec = np.full(n_months, (fx_hedge_ratio * annual_cost) / 12.0)
+        fx_meta["avg_annual_cost_bps"] = 40.0
+        fx_meta["latest_annual_cost_bps"] = 40.0
 
     eff = raw.copy()
     for j, t in enumerate(tickers):
         if currency_by_ticker.get(t, "USD") == "USD":
-            # 미헤지 비중(1 - h)만큼 실제 원/달러 환율 변동 노출 + 헤지 비중(h)만큼 스왑 비용 반영
-            eff[:, j] = (1.0 + raw[:, j]) * (1.0 + (1.0 - fx_hedge_ratio) * fx) - 1.0 - monthly_hedge_cost
-    return eff, raw
+            eff[:, j] = (1.0 + raw[:, j]) * (1.0 + (1.0 - fx_hedge_ratio) * fx) - 1.0 - monthly_hedge_cost_vec
+    return eff, raw, fx_meta
 
 
 def _simulate(
@@ -121,7 +141,8 @@ def _metrics(nav: np.ndarray, rf: float) -> Dict[str, float]:
 def run_backtest(
     result: Dict[str, Any],
     cost_bps: float = 10.0,
-    fx_hedge_pct: float = 50.0,
+    fx_hedge_pct: float = 15.0,
+    fx_cost_mode: str = "dynamic_cip",
 ) -> Dict[str, Any]:
     mode = result.get("mode", result.get("ips", {}).get("mode", "nps"))
     asset_classes = get_asset_classes(mode)
@@ -132,7 +153,7 @@ def run_backtest(
     months = list(panel.index)
     fx_hedge_ratio = max(0.0, min(1.0, fx_hedge_pct / 100.0))
 
-    eff_returns, _ = _build_effective_returns(panel, tickers, asset_classes, mode, fx_hedge_ratio)
+    eff_returns, _, fx_meta = _build_effective_returns(panel, tickers, asset_classes, mode, fx_hedge_ratio, fx_cost_mode=fx_cost_mode)
     eff_panel = pd.DataFrame(eff_returns, index=months, columns=tickers)
 
     rf_ticker = "114260.KS" if (mode == "nps" and "114260.KS" in panel.columns) else "BIL"
@@ -172,17 +193,23 @@ def run_backtest(
     start_label = str(pd.Period(months[0], freq="M") - 1)
     dates = [start_label] + months
     base_ccy = "KRW (원화 환산 · 실제 KRW=X 연동)" if mode == "nps" else "USD (미 달러 기준)"
+    fx_cost_desc = (
+        f"동적 금리차(CIP 평균 {fx_meta['avg_annual_cost_bps']}bp · 최근 {fx_meta['latest_annual_cost_bps']}bp)"
+        if fx_cost_mode == "dynamic_cip"
+        else "고정 40bp"
+    )
     return {
         "mode": mode,
         "base_currency": base_ccy,
         "period": {"start": months[0], "end": months[-1], "months": len(months)},
         "rebalance": (
-            f"분기별 리밸런싱 · 거래비용 {cost_bps:g}bps · 원/달러 환헤지 {fx_hedge_pct:g}% (실제 KRW=X 환율 적용)"
+            f"분기별 리밸런싱 · 거래비용 {cost_bps:g}bps · 원/달러 환헤지 {fx_hedge_pct:g}% · 스왑비용 {fx_cost_desc}"
             if mode == "nps"
             else f"분기별 리밸런싱 · 거래비용 {cost_bps:g}bps (USD 기준)"
         ),
         "cost_bps": cost_bps,
         "fx_hedge_pct": fx_hedge_pct,
+        "fx_cost_meta": fx_meta,
         "risk_free_pct": round(rf * 100, 2),
         "data_source": "Yahoo Finance 배당 포함 수정주가 월봉 (yfinance)",
         "data": _data_status(panel, mode, len(tickers)),

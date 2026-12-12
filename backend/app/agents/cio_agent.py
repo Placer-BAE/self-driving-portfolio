@@ -180,6 +180,7 @@ class CIOAgent:
             "volatility_pct": round(vol * 100, 2),
             "sharpe_ratio": round(sharpe, 3),
             "tracking_error_pct": round(te * 100, 2),
+            "cvar_95_signed_pct": round((ret - 2.063 * vol) * 100, 2),
             "effective_n": round(eff_n, 1),
             "max_drawdown_est_pct": round(-vol * 2.1 * 100, 2),
             "category_exposures": {
@@ -197,6 +198,85 @@ class CIOAgent:
                 "excess_return_pct": round((ret - bench_ret) * 100, 2),
                 "volatility_reduction_pct": round((bench_vol - vol) * 100, 2),
             },
+        }
+
+    def build_transition_portfolio(
+        self,
+        target_weights_dict: Dict[str, float],
+        max_annual_shift_pct: float = 3.0,
+    ) -> Dict[str, Any]:
+        """
+        이행 포트폴리오 (Transition / Implementation Portfolio):
+        1,500조 원 규모 기금은 목표 SAA로 한 번에 급격히 이동할 수 없으므로,
+        현재 보유 비중(기준포트폴리오)에서 연간 최대 자산군 변경폭(max_annual_shift_pct, 기본 ±3.0%p/년)
+        제약 하에 1년차 → 2년차 → 최종 목표 SAA로 단계적 이행하는 경로를 산출합니다.
+        """
+        w_start = self.bench_w.copy()
+        w_target = np.array([target_weights_dict.get(aid, 0.0) for aid in self.asset_ids], dtype=float)
+        if np.sum(w_target) > 0:
+            w_target /= np.sum(w_target)
+
+        cat_by_idx = [
+            next((a.get("category", "") for a in self.asset_classes if a["id"] == aid), "")
+            for aid in self.asset_ids
+        ]
+
+        def _cat_sums(vec: np.ndarray) -> Dict[str, float]:
+            out = {"주식": 0.0, "채권": 0.0, "실물자산": 0.0, "현금": 0.0}
+            for i, c in enumerate(cat_by_idx):
+                if c in out:
+                    out[c] += float(vec[i]) * 100.0
+            return out
+
+        start_cats = _cat_sums(w_start)
+        target_cats = _cat_sums(w_target)
+        max_cat_gap = max(abs(target_cats[c] - start_cats[c]) for c in start_cats)
+        step_cap = max(1.0, float(max_annual_shift_pct))
+        n_years = max(1, min(5, int(np.ceil(max_cat_gap / step_cap))))
+
+        def _eval_stage(label: str, vec: np.ndarray, prev_vec: Optional[np.ndarray], conv_pct: float) -> Dict[str, Any]:
+            ret = float(np.dot(vec, self.mu))
+            vol = float(np.sqrt(np.dot(vec, np.dot(self.cov, vec))))
+            sharpe = (ret - self.rf) / max(vol, 1e-4)
+            diff = vec - self.bench_w
+            te = float(np.sqrt(np.dot(diff, np.dot(self.cov, diff))))
+            cvar_95_signed = (ret - 2.063 * vol) * 100.0
+            turnover = 0.5 * float(np.sum(np.abs(vec - prev_vec))) * 100.0 if prev_vec is not None else 0.0
+            cats = _cat_sums(vec)
+            return {
+                "stage": label,
+                "equity_pct": round(cats["주식"], 1),
+                "fixed_income_pct": round(cats["채권"], 1),
+                "real_assets_pct": round(cats["실물자산"], 1),
+                "cash_pct": round(cats["현금"], 1),
+                "expected_return_pct": round(ret * 100, 2),
+                "volatility_pct": round(vol * 100, 2),
+                "sharpe_ratio": round(sharpe, 3),
+                "tracking_error_pct": round(te * 100, 2),
+                "cvar_95_signed_pct": round(cvar_95_signed, 2),
+                "annual_turnover_pct": round(turnover, 1),
+                "convergence_pct": round(conv_pct, 0),
+            }
+
+        steps = [_eval_stage("현재 기준 (Year 0)", w_start, None, 0.0)]
+        prev = w_start.copy()
+        for yr in range(1, n_years + 1):
+            frac = min(1.0, yr / n_years)
+            w_cur = (1.0 - frac) * w_start + frac * w_target
+            w_cur /= np.sum(w_cur)
+            lbl = f"{yr}년차 이행안 (최종 SAA 도달)" if yr == n_years else f"{yr}년차 이행안"
+            steps.append(_eval_stage(lbl, w_cur, prev, frac * 100.0))
+            prev = w_cur
+
+        return {
+            "max_annual_shift_pct": step_cap,
+            "max_category_gap_pct": round(max_cat_gap, 1),
+            "years_to_target": n_years,
+            "steps": steps,
+            "narrative": (
+                f"초대형 기금의 시장 충격 방지를 위해 연간 최대 자산군 변경폭을 ±{step_cap:g}%p로 제한하여 "
+                f"총 {n_years}년 단계적 이행 경로(최대 자산군 갭 {max_cat_gap:.1f}%p)를 설계했습니다."
+            ),
         }
 
     def generate_board_memo(

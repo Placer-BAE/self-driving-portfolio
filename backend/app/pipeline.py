@@ -36,6 +36,15 @@ class SelfDrivingPortfolioPipeline:
         macro_result = self.macro_agent.run(custom_macro, mode=self.mode)
         macro_regime = macro_result["regime"]
 
+        # 동적 환헤지 스왑비용 (CIP: 미국 기준금리 - 한국 기준금리 + 25bps 베이시스, 기본 ~110bps)
+        if self.ips.fx_cost_mode == "dynamic_cip" and self.mode == "nps":
+            us_fed = float(macro_result.get("fred_indicators", {}).get("fed_funds", {}).get("value", 3.88))
+            kr_bok = float(macro_result.get("kr_indicators", {}).get("BOK_RATE", {}).get("value", 2.75))
+            fx_cost_bps = round(max(25.0, (us_fed - kr_bok) * 100.0 + 25.0), 1)
+        else:
+            fx_cost_bps = 40.0
+        self.ac_manager.fx_cost_bps = fx_cost_bps
+
         # Step 2: Asset Class Agents & CMA Judge (시나리오 + 한국 거시 + 환헤지 비용 연동)
         cma_results = self.ac_manager.generate_all_cmas(macro_result, asset_classes=self.asset_classes)
 
@@ -45,12 +54,13 @@ class SelfDrivingPortfolioPipeline:
             asset_ids = [a["id"] for a in self.asset_classes]
         expected_returns = np.array([cma_results[aid]["expected_return"] for aid in asset_ids])
 
-        # Step 3: Covariance Agent (159개월 실데이터 표본 공분산 + 전략적 환헤지 + Ledoit-Wolf 수축 + 국면 스트레스)
+        # Step 3: Covariance Agent (실데이터 표본 공분산 + 전략적 환헤지 + 동적 CIP 비용 + Ledoit-Wolf 수축)
         cov_result = self.cov_agent.estimate(
             asset_ids,
             macro_result,
             mode=self.mode,
             fx_hedge_pct=self.ips.fx_hedge_ratio,
+            fx_cost_bps=fx_cost_bps,
         )
         cov_matrix = cov_result["covariance_matrix"]
 
@@ -70,12 +80,44 @@ class SelfDrivingPortfolioPipeline:
         review_engine = StrategyReviewEngine(macro_regime)
         review_result = review_engine.run_review_and_voting(cro_reports, pc_methods=pc_methods, cro_agent=cro_agent)
 
-        # Step 6: CIO Agent Ensemble Combination (4대 앙상블 비교) & Board Memo
+        # Step 6: CIO Agent Ensemble Combination (4대 앙상블 비교) + 이행 포트폴리오 + 리스크 체계 비교
         eligible = [k for k, rep in cro_reports.items() if rep["is_compliant"]]
         cio_agent = CIOAgent(self.ips, asset_ids, expected_returns, cov_matrix)
         method_weights = cio_agent.calculate_ensemble_weights(pc_methods, cro_reports, eligible)
         ensemble_comparison = cio_agent.compare_ensemble_methods(pc_methods, cro_reports, review_result, eligible)
         portfolio_result = cio_agent.synthesize_portfolio(pc_methods, method_weights)
+        transition_plan = cio_agent.build_transition_portfolio(
+            portfolio_result["weights"],
+            max_annual_shift_pct=self.ips.max_annual_shift_pct,
+        )
+
+        # 리스크 관리 방안 비교: 변동성·MDD 기준(vol_band) vs 국민연금 지침 제6조의2 95% CVaR 기준(nps_cvar)
+        risk_framework_comparison = []
+        for r_key, r_label, r_desc in [
+            ("vol_band", "변동성·MDD 기준 (기존)", f"변동성 [{self.ips.volatility_min:g}~{self.ips.volatility_max:g}%] & MDD ≥ {self.ips.max_drawdown_limit:g}%"),
+            ("nps_cvar", "국민연금 제6조의2 CVaR 기준", f"95% CVaR ≥ {self.ips.cvar_95_limit:g}% (꼬리위험 직접 통제)"),
+        ]:
+            ips_alt = self.ips.copy(update={"risk_regime": r_key})
+            cro_alt = CROAgent(ips_alt, asset_ids, expected_returns, cov_matrix)
+            reps_alt = cro_alt.audit_all_candidates(pc_methods)
+            elig_alt = [k for k, rp in reps_alt.items() if rp["is_compliant"]]
+            mw_alt = cio_agent.calculate_ensemble_weights(pc_methods, reps_alt, elig_alt)
+            port_alt = cio_agent.synthesize_portfolio(pc_methods, mw_alt)
+            risk_framework_comparison.append({
+                "regime": r_key,
+                "label": r_label,
+                "rule": r_desc,
+                "is_active": self.ips.risk_regime == r_key,
+                "eligible_count": len(elig_alt),
+                "candidate_count": len(reps_alt),
+                "expected_return_pct": port_alt["expected_return_pct"],
+                "volatility_pct": port_alt["volatility_pct"],
+                "sharpe_ratio": port_alt["sharpe_ratio"],
+                "tracking_error_pct": port_alt["tracking_error_pct"],
+                "cvar_95_signed_pct": port_alt["cvar_95_signed_pct"],
+                "equity_pct": port_alt["category_exposures"]["equity"],
+            })
+
         final_vec = np.array([portfolio_result["weights"][aid] for aid in asset_ids])
         final_check = cro_agent.evaluate_portfolio("final", "최종 SAA", "최종안", final_vec)
         governance = self._governance(cro_reports, eligible, final_check)
@@ -88,8 +130,8 @@ class SelfDrivingPortfolioPipeline:
             ensemble_comparison=ensemble_comparison,
         )
 
-        # Meta-Agent 사후 보정 로그 (과거 159개월 실현 연평균 수익률 vs 현재 CMA 기대수익률 편차)
-        hist_data = get_market_dataset(asset_ids, mode=self.mode, fx_hedge_pct=self.ips.fx_hedge_ratio)
+        # Meta-Agent 사후 보정 로그 (과거 실현 연평균 수익률 vs 현재 CMA 기대수익률 편차)
+        hist_data = get_market_dataset(asset_ids, mode=self.mode, fx_hedge_pct=self.ips.fx_hedge_ratio, fx_cost_bps=fx_cost_bps)
         calibration_log = []
         for i, aid in enumerate(asset_ids):
             realized_pct = round(float(hist_data["mean_returns"][i]) * 100, 2)
@@ -142,6 +184,9 @@ class SelfDrivingPortfolioPipeline:
                 "method_weights": method_weights,
                 "ensemble_comparison": ensemble_comparison,
                 "final_portfolio": portfolio_result,
+                "transition_plan": transition_plan,
+                "risk_framework_comparison": risk_framework_comparison,
+                "fx_cost_bps": fx_cost_bps,
             },
             "meta_calibration": calibration_log[:8],
             "governance": governance,

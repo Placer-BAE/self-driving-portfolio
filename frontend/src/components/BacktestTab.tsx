@@ -50,13 +50,19 @@ export const BacktestTab: React.FC<BacktestTabProps> = ({ data }) => {
   const [error, setError] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<string | null>(null);
   const [costBps, setCostBps] = useState<number>(10);
-  const [fxHedge, setFxHedge] = useState<number>(data.ips.fx_hedge_ratio ?? 50);
+  const [fxHedge, setFxHedge] = useState<number>(data.ips.fx_hedge_ratio ?? 15);
+  const [fxCostMode, setFxCostMode] = useState<'dynamic_cip' | 'fixed_40bps'>(
+    data.ips.fx_cost_mode ?? 'dynamic_cip',
+  );
 
   useEffect(() => {
     if (data.ips.fx_hedge_ratio !== undefined) {
       setFxHedge(data.ips.fx_hedge_ratio);
     }
-  }, [data.ips.fx_hedge_ratio]);
+    if (data.ips.fx_cost_mode !== undefined) {
+      setFxCostMode(data.ips.fx_cost_mode);
+    }
+  }, [data.ips.fx_hedge_ratio, data.ips.fx_cost_mode]);
 
   const mode = data.mode || data.ips.mode || 'nps';
   const isNps = mode === 'nps';
@@ -66,7 +72,7 @@ export const BacktestTab: React.FC<BacktestTabProps> = ({ data }) => {
     setLoading(true);
     setError(null);
     setOverlay(null);
-    fetch(`/api/backtest?mode=${mode}&cost_bps=${costBps}&fx_hedge=${fxHedge}`, { cache: 'no-store' })
+    fetch(`/api/backtest?mode=${mode}&cost_bps=${costBps}&fx_hedge=${fxHedge}&fx_cost_mode=${fxCostMode}`, { cache: 'no-store' })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
@@ -86,7 +92,7 @@ export const BacktestTab: React.FC<BacktestTabProps> = ({ data }) => {
     return () => {
       cancelled = true;
     };
-  }, [data, mode, costBps, fxHedge]);
+  }, [data, mode, costBps, fxHedge, fxCostMode]);
 
   const navData = useMemo(() => {
     if (!bt) return [];
@@ -222,18 +228,33 @@ export const BacktestTab: React.FC<BacktestTabProps> = ({ data }) => {
           </label>
 
           {isNps && (
-            <label className="flex items-center gap-1.5 text-slate-600">
-              <span className="font-medium whitespace-nowrap">원/달러 환헤지</span>
-              <select
-                value={fxHedge}
-                onChange={(e) => setFxHedge(Number(e.target.value))}
-                className="bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-900 font-medium focus:border-blue-600 focus:outline-none"
-              >
-                <option value={0}>0% (환오픈 · 자연헤지)</option>
-                <option value={50}>50% (부분 헤지)</option>
-                <option value={100}>100% (완전 헤지)</option>
-              </select>
-            </label>
+            <>
+              <label className="flex items-center gap-1.5 text-slate-600">
+                <span className="font-medium whitespace-nowrap">원/달러 환헤지</span>
+                <select
+                  value={fxHedge}
+                  onChange={(e) => setFxHedge(Number(e.target.value))}
+                  className="bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-900 font-medium focus:border-blue-600 focus:outline-none"
+                >
+                  <option value={0}>0% (환오픈 · 원칙)</option>
+                  <option value={15}>15% (국민연금 전략헤지)</option>
+                  <option value={50}>50% (부분 헤지)</option>
+                  <option value={100}>100% (완전 헤지)</option>
+                </select>
+              </label>
+
+              <label className="flex items-center gap-1.5 text-slate-600">
+                <span className="font-medium whitespace-nowrap">스왑비용</span>
+                <select
+                  value={fxCostMode}
+                  onChange={(e) => setFxCostMode(e.target.value as 'dynamic_cip' | 'fixed_40bps')}
+                  className="bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-900 font-medium focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="dynamic_cip">동적 한·미 금리차 (CIP)</option>
+                  <option value="fixed_40bps">고정 40bps</option>
+                </select>
+              </label>
+            </>
           )}
 
           <a

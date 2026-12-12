@@ -19,12 +19,13 @@ class CovarianceAgent:
         asset_ids: List[str],
         macro_result: Dict[str, Any],
         mode: str = "nps",
-        fx_hedge_pct: float = 50.0,
+        fx_hedge_pct: float = 15.0,
+        fx_cost_bps: float = 110.0,
     ) -> Dict[str, Any]:
         """
         159개월 야후 파이낸스 실데이터 표본 공분산에 Ledoit-Wolf 수축(20%) 및 거시 국면별 스트레스를 적용합니다.
         """
-        data = get_market_dataset(asset_ids, mode=mode, fx_hedge_pct=fx_hedge_pct)
+        data = get_market_dataset(asset_ids, mode=mode, fx_hedge_pct=fx_hedge_pct, fx_cost_bps=fx_cost_bps)
         base_cov = data["covariance_matrix"]
         base_corr = data["correlation_matrix"]
         vols = data["volatilities"]
